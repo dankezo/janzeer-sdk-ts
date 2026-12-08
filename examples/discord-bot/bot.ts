@@ -38,7 +38,10 @@ if (!clientId) throw new Error('DISCORD_CLIENT_ID is not set — see .env.exampl
 const rpc = new JanzeerRpc(process.env.JANZEER_RPC_URL ?? 'https://explorer.janzeer.org');
 const wsUrl = process.env.JANZEER_WS_URL ?? 'wss://explorer.janzeer.org/rpc/ws';
 
-const HASH_RE = /^0x[0-9a-fA-F]{64}$/;
+// The node's canonical hash form has no 0x prefix (that is also how the
+// explorer displays hashes); accept an optional prefix and strip it before
+// lookup, because the node answers UNKNOWN for the prefixed form.
+const HASH_RE = /^(0x)?[0-9a-fA-F]{64}$/;
 
 /** "12s ago" / "3m 4s ago" / "2h 1m ago" for a millisecond timestamp. */
 function age(timestampMs: number, now = Date.now()): string {
@@ -137,11 +140,12 @@ async function cmdBalance(interaction: ChatInputCommandInteraction): Promise<voi
 }
 
 async function cmdTx(interaction: ChatInputCommandInteraction): Promise<void> {
-  const hash = interaction.options.getString('hash', true);
-  if (!HASH_RE.test(hash)) {
-    await interaction.editReply(`\`${hash}\` does not look like a transaction hash (expected \`0x\` + 64 hex characters).`);
+  const rawHash = interaction.options.getString('hash', true);
+  if (!HASH_RE.test(rawHash)) {
+    await interaction.editReply(`\`${rawHash}\` does not look like a transaction hash (expected 64 hex characters, with or without a \`0x\` prefix).`);
     return;
   }
+  const hash = rawHash.replace(/^0x/i, '');
   const tx = await rpc.getTransactionByHash(hash);
   if (tx.status === 'UNKNOWN') {
     await interaction.editReply(`The node has never seen transaction \`${short(hash)}\`.`);
